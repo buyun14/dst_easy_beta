@@ -1,9 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
-# 配置变量
-DEFAULT_DST_DIR="./dst_server"
-STEAMCMD_DIR="./steamcmd"
+# 配置变量 - 修复路径问题
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DEFAULT_DST_DIR="$SCRIPT_DIR/dst_server"
+STEAMCMD_DIR="$SCRIPT_DIR/steamcmd"
 STEAMCMD_BIN="$STEAMCMD_DIR/steamcmd.sh"
 DST_APP_ID="343050"
 
@@ -69,9 +70,9 @@ get_install_path() {
             INSTALL_PATH="$DEFAULT_DST_DIR"
             ;;
         2)
-            read -p "请输入相对路径 (相对于当前目录): " custom_path
-            # 转换为绝对路径
-            INSTALL_PATH="$(realpath "$custom_path")"
+            read -p "请输入相对路径 (相对于脚本目录): " custom_path
+            # 转换为绝对路径，相对于脚本目录
+            INSTALL_PATH="$(realpath "$SCRIPT_DIR/$custom_path")"
             ;;
         3)
             read -p "请输入绝对路径: " abs_path
