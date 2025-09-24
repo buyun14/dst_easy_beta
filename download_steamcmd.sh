@@ -9,6 +9,7 @@ STEAMCMD_BIN="$STEAMCMD_DIR/steamcmd.sh"
 DST_APP_ID="343050"
 # 设置默认的INSTALL_PATH为Steam文件夹
 INSTALL_PATH="$SCRIPT_DIR/Steam"
+DOWNLOAD_STATE_FILE="$SCRIPT_DIR/download_state.json"
 
 check_system() {
     echo "检查系统环境..."
@@ -68,28 +69,39 @@ get_install_path() {
     
     read -p "请选择 (1/2/3/4): " choice
     
+    # 保存用户选择
+    save_download_state "path_choice" "$choice"
+    
     case $choice in
         1)
             INSTALL_PATH="$DEFAULT_DST_DIR"
+            save_download_state "install_path_type" "default"
             ;;
         2)
             # 保持默认的INSTALL_PATH值
+            save_download_state "install_path_type" "steam"
             ;;
         3)
             read -p "请输入相对路径 (相对于脚本目录): " custom_path
             # 转换为绝对路径，相对于脚本目录
             INSTALL_PATH="$(realpath "$SCRIPT_DIR/$custom_path")"
+            save_download_state "install_path_type" "custom"
+            save_download_state "custom_path" "$custom_path"
             ;;
         4)
             read -p "请输入绝对路径: " abs_path
             INSTALL_PATH="$abs_path"
+            save_download_state "install_path_type" "absolute"
+            save_download_state "absolute_path" "$abs_path"
             ;;
         *)
             echo "❌ 无效选择，使用默认路径。"
             INSTALL_PATH="$DEFAULT_DST_DIR"
+            save_download_state "install_path_type" "default_fallback"
             ;;
     esac
     
+    save_download_state "install_path" "$INSTALL_PATH"
     echo "✅ 安装路径设置为: $INSTALL_PATH"
 }
 
@@ -124,8 +136,13 @@ install_dst_server() {
         if [[ ! "$reinstall" =~ ^[Yy]$ ]]; then
             echo "跳过安装。"
             copy_to_dst_server
+            save_download_state "installation_status" "skipped_existing"
             return 0
+        else
+            save_download_state "installation_status" "reinstalling"
         fi
+    else
+        save_download_state "installation_status" "fresh_install"
     fi
     
     echo "正在下载饥荒服务器文件，这可能需要一些时间..."
@@ -143,6 +160,9 @@ install_dst_server() {
         # 将文件复制到dst_server目录
         copy_to_dst_server
         
+        save_download_state "installation_status" "completed"
+        save_download_state "installation_path" "$INSTALL_PATH"
+        
         echo "🎯 下一步操作："
         echo "   1. 配置服务器设置文件"
         echo "   2. 设置世界文件"
@@ -153,6 +173,7 @@ install_dst_server() {
         echo "   - 网络连接问题"
         echo "   - Steam 服务器暂时不可用"
         echo "   - 磁盘空间不足"
+        save_download_state "installation_status" "failed"
         exit 1
     fi
 }
@@ -172,7 +193,11 @@ check_existing_installations() {
             cp -rf "$root_dst_path" "$INSTALL_PATH/steamapps/common/"
             echo "✅ 文件复制完成！"
             copy_to_dst_server
+            save_download_state "existing_installation_used" "true"
+            save_download_state "existing_installation_path" "$root_dst_path"
             exit 0
+        else
+            save_download_state "existing_installation_used" "false"
         fi
     fi
 }
@@ -190,8 +215,12 @@ copy_to_dst_server() {
         mkdir -p "$dst_target_dir"
         cp -rf "$dst_source_dir"/* "$dst_target_dir"/
         echo "✅ 文件复制完成！"
+        save_download_state "files_copied_to_dst_server" "true"
+        save_download_state "copy_source" "$dst_source_dir"
+        save_download_state "copy_target" "$dst_target_dir"
     else
         echo "⚠️  未找到服务器文件，跳过复制步骤。"
+        save_download_state "files_copied_to_dst_server" "false"
     fi
 }
 
@@ -207,6 +236,25 @@ show_usage() {
     echo "  $0 --setup-only    # 仅安装 steamcmd"
     echo "  $0 --install-dst   # 安装饥荒服务器"
     echo "  $0                 # 完整安装流程"
+}
+
+# 保存下载状态到JSON文件
+save_download_state() {
+    local key="$1"
+    local value="$2"
+    
+    # 如果jq命令不存在，则跳过保存
+    if ! command -v jq &> /dev/null; then
+        return 0
+    fi
+    
+    # 创建或更新JSON文件
+    if [ ! -f "$DOWNLOAD_STATE_FILE" ]; then
+        echo "{}" > "$DOWNLOAD_STATE_FILE"
+    fi
+    
+    # 更新JSON文件
+    jq --arg key "$key" --arg value "$value" '.[$key] = $value' "$DOWNLOAD_STATE_FILE" > "${DOWNLOAD_STATE_FILE}.tmp" && mv "${DOWNLOAD_STATE_FILE}.tmp" "$DOWNLOAD_STATE_FILE"
 }
 
 # ============ 主流程 ============

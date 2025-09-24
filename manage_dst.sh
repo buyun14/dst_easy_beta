@@ -10,6 +10,7 @@ CLUSTER_NAME="Cluster_1"
 SESSION_NAME="dst_server"
 LOG_DIR="$SCRIPT_DIR/logs"
 PID_FILE="$SCRIPT_DIR/dst_server.pid"
+MANAGE_STATE_FILE="$SCRIPT_DIR/manage_state.json"
 
 # 保底防错变量
 SAFE_MODE=false
@@ -333,6 +334,7 @@ get_server_path() {
     if [ -n "${DST_SERVER_PATH:-}" ]; then
         SERVER_PATH="$DST_SERVER_PATH"
         log_info "使用环境变量路径: $SERVER_PATH"
+        save_manage_state "server_path_source" "environment_variable"
     else
         echo ""
         echo "📁 请选择饥荒服务器路径："
@@ -342,25 +344,35 @@ get_server_path() {
         
         read -p "请选择 (1/2): " choice
         
+        # 保存用户选择
+        save_manage_state "server_path_choice" "$choice"
+        
         case $choice in
             1)
                 SERVER_PATH="$DEFAULT_DST_DIR"
+                save_manage_state "server_path_type" "default"
                 ;;
             2)
                 read -p "请输入服务器路径: " custom_path
                 if [ -z "$custom_path" ]; then
                     log_warn "路径为空，使用默认路径"
                     SERVER_PATH="$DEFAULT_DST_DIR"
+                    save_manage_state "server_path_type" "default_fallback"
                 else
                     SERVER_PATH="$(realpath "$custom_path" 2>/dev/null || echo "$custom_path")"
+                    save_manage_state "server_path_type" "custom"
+                    save_manage_state "custom_server_path" "$custom_path"
                 fi
                 ;;
             *)
                 log_warn "无效选择，使用默认路径"
                 SERVER_PATH="$DEFAULT_DST_DIR"
+                save_manage_state "server_path_type" "default_fallback"
                 ;;
         esac
     fi
+    
+    save_manage_state "server_path" "$SERVER_PATH"
     
     # 验证路径
     if [ ! -d "$SERVER_PATH" ]; then
@@ -405,27 +417,38 @@ select_architecture() {
     
     read -p "请选择 (1/2): " choice
     
+    # 保存用户选择
+    save_manage_state "architecture_choice" "$choice"
+    
     case $choice in
         1)
             BIN_DIR="bin64"
             BIN_FILE="dontstarve_dedicated_server_nullrenderer_x64"
+            save_manage_state "architecture_type" "64bit"
             ;;
         2)
             BIN_DIR="bin"
             BIN_FILE="dontstarve_dedicated_server_nullrenderer"
+            save_manage_state "architecture_type" "32bit"
             ;;
         *)
             log_warn "无效选择，使用64位"
             BIN_DIR="bin64"
             BIN_FILE="dontstarve_dedicated_server_nullrenderer_x64"
+            save_manage_state "architecture_type" "64bit_fallback"
             ;;
     esac
+    
+    save_manage_state "bin_dir" "$BIN_DIR"
+    save_manage_state "bin_file" "$BIN_FILE"
     
     # 验证架构目录
     if [ ! -d "$SERVER_PATH/$BIN_DIR" ]; then
         log_error "未找到 $BIN_DIR 目录，尝试使用 bin 目录"
         BIN_DIR="bin"
         BIN_FILE="dontstarve_dedicated_server_nullrenderer"
+        save_manage_state "bin_dir_fallback" "$BIN_DIR"
+        save_manage_state "bin_file_fallback" "$BIN_FILE"
         if [ ! -d "$SERVER_PATH/$BIN_DIR" ]; then
             log_error "未找到可用的二进制目录"
             exit 1
@@ -475,32 +498,42 @@ select_startup_mode() {
     
     read -p "请选择 (1/2/3/4): " choice
     
+    # 保存用户选择
+    save_manage_state "startup_mode_choice" "$choice"
+    
     case $choice in
         1)
             STARTUP_MODE="master_only"
             SHARDS=("Master")
+            save_manage_state "startup_mode" "master_only"
             ;;
         2)
             STARTUP_MODE="caves_only"
             SHARDS=("Caves")
+            save_manage_state "startup_mode" "caves_only"
             ;;
         3)
             STARTUP_MODE="both"
             SHARDS=("Master" "Caves")
+            save_manage_state "startup_mode" "both"
             ;;
         4)
             echo "请输入要启动的 shard（用空格分隔，如：Master Caves）: "
             read -a custom_shards
             STARTUP_MODE="custom"
             SHARDS=("${custom_shards[@]}")
+            save_manage_state "startup_mode" "custom"
+            save_manage_state "custom_shards" "${custom_shards[*]}"
             ;;
         *)
             log_warn "无效选择，使用主世界+洞穴"
             STARTUP_MODE="both"
             SHARDS=("Master" "Caves")
+            save_manage_state "startup_mode" "both_fallback"
             ;;
     esac
     
+    save_manage_state "shards" "${SHARDS[*]}"
     log_info "启动模式: $STARTUP_MODE"
     log_info "启动 shards: ${SHARDS[*]}"
 }
@@ -544,6 +577,7 @@ start_server() {
     if check_server_status; then
         log_warn "服务器已在运行中"
         read -p "是否重启服务器？(y/N): " restart_choice
+        save_manage_state "restart_choice" "$restart_choice"
         if [[ "$restart_choice" =~ ^[Yy]$ ]]; then
             stop_server
             sleep 2
@@ -612,6 +646,8 @@ start_server() {
     # 检查启动结果
     if [ ${#failed_shards[@]} -gt 0 ]; then
         log_error "以下 shard 启动失败: ${failed_shards[*]}"
+        save_manage_state "startup_result" "failed"
+        save_manage_state "failed_shards" "${failed_shards[*]}"
         if [ "$SAFE_MODE" = true ]; then
             log_warn "安全模式：继续执行"
         else
@@ -619,6 +655,7 @@ start_server() {
         fi
     else
         log_info "✅ 所有 shard 启动完成！"
+        save_manage_state "startup_result" "success"
         log_info "使用 'tmux list-sessions' 查看所有会话"
         log_info "使用 'tmux attach -t ${SESSION_NAME}_Master' 查看主世界"
         log_info "使用 'tmux attach -t ${SESSION_NAME}_Caves' 查看洞穴"
@@ -904,6 +941,25 @@ main() {
             exit 1
             ;;
     esac
+}
+
+# 保存管理状态到JSON文件
+save_manage_state() {
+    local key="$1"
+    local value="$2"
+    
+    # 如果jq命令不存在，则跳过保存
+    if ! command -v jq &> /dev/null; then
+        return 0
+    fi
+    
+    # 创建或更新JSON文件
+    if [ ! -f "$MANAGE_STATE_FILE" ]; then
+        echo "{}" > "$MANAGE_STATE_FILE"
+    fi
+    
+    # 更新JSON文件
+    jq --arg key "$key" --arg value "$value" '.[$key] = $value' "$MANAGE_STATE_FILE" > "${MANAGE_STATE_FILE}.tmp" && mv "${MANAGE_STATE_FILE}.tmp" "$MANAGE_STATE_FILE"
 }
 
 # 运行主函数

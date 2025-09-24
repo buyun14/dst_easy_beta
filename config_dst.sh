@@ -12,9 +12,7 @@ fi
 DEFAULT_KLEI_DIR="$HOME/.klei/DoNotStarveTogether"
 CONFIG_DIR="$SCRIPT_DIR/config"
 CLUSTER_NAME="Cluster_1"
-
-# 注意，AI写的脚本有毛病，应该将config文件夹就作为世界文件夹符号链接到`$HOME/.klei/DoNotStarveTogether`,我已经修复
-# 另外 `$HOME`` 一般是`/root`,但有些终端如宝塔面板的文件管理会显示为空
+CONFIG_STATE_FILE="$SCRIPT_DIR/config_state.json"
 
 # 颜色定义
 RED='\033[0;31m'
@@ -98,6 +96,9 @@ setup_cluster_token() {
     
     read -p "请选择 (1/2/3): " choice
     
+    # 保存用户选择
+    save_config_state "token_choice" "$choice"
+    
     case $choice in
         1)
             echo ""
@@ -106,6 +107,7 @@ setup_cluster_token() {
             if [ -n "$token" ]; then
                 echo "$token" > "$TOKEN_FILE"
                 log_info "✅ cluster_token.txt 已保存"
+                save_config_state "token_method" "manual_input"
             else
                 log_error "Token 不能为空"
                 return 1
@@ -116,6 +118,8 @@ setup_cluster_token() {
             if [ -f "$token_file" ]; then
                 cp "$token_file" "$TOKEN_FILE"
                 log_info "✅ cluster_token.txt 已复制"
+                save_config_state "token_method" "file_copy"
+                save_config_state "token_file_path" "$token_file"
             else
                 log_error "文件不存在: $token_file"
                 return 1
@@ -124,6 +128,7 @@ setup_cluster_token() {
         3)
             log_warn "请稍后手动配置 cluster_token.txt"
             log_info "文件位置: $TOKEN_FILE"
+            save_config_state "token_method" "later_config"
             return 0
             ;;
         *)
@@ -136,7 +141,7 @@ setup_cluster_token() {
 # 设置世界存档路径
 setup_world_path() {
     echo ""
-    echo "�� 配置世界存档路径"
+    echo " 配置世界存档路径"
     echo "================================"
     
     # 默认 Klei 路径
@@ -153,6 +158,8 @@ setup_world_path() {
     if [[ "$choice" =~ ^[Nn]$ ]]; then
         WORLD_PATH="$KLEI_PATH"
         log_info "使用默认路径: $WORLD_PATH"
+        save_config_state "world_path_choice" "default"
+        save_config_state "world_path" "$WORLD_PATH"
     else
         # 创建符号链接
         WORLD_PATH="$SCRIPT_DIR/config"
@@ -169,6 +176,9 @@ setup_world_path() {
         fi
         log_info "世界存档路径: $WORLD_PATH"
         log_info "真实路径: $KLEI_PATH"
+        save_config_state "world_path_choice" "symlink"
+        save_config_state "world_path" "$WORLD_PATH"
+        save_config_state "klei_path" "$KLEI_PATH"
     fi
 }
 
@@ -240,12 +250,13 @@ EOF
 
     log_info "✅ 配置文件已生成"
     log_info "配置文件位置: $CONFIG_DIR/$CLUSTER_NAME/"
+    save_config_state "config_files_generated" "true"
 }
 
 # 创建世界配置
 create_world_config() {
     echo ""
-    echo "�� 创建世界配置"
+    echo " 创建世界配置"
     echo "================================"
     
     # 创建世界配置目录
@@ -371,7 +382,7 @@ show_config_info() {
     echo "      ├── server.ini                 # 洞穴服务器配置"
     echo "      └── worldgenoverride.lua       # 洞穴生成配置"
     echo ""
-    echo "�� 下一步："
+    echo " 下一步："
     echo "  1. 确保 cluster_token.txt 已正确配置"
     echo "  2. 根据需要修改配置文件"
     echo "  3. 运行管理脚本启动服务器"
@@ -396,6 +407,25 @@ show_help() {
     echo "  $0 setup     # 完整配置"
     echo "  $0 token     # 仅配置 token"
     echo "  $0 info      # 查看配置信息"
+}
+
+# 保存配置状态到JSON文件
+save_config_state() {
+    local key="$1"
+    local value="$2"
+    
+    # 如果jq命令不存在，则跳过保存
+    if ! command -v jq &> /dev/null; then
+        return 0
+    fi
+    
+    # 创建或更新JSON文件
+    if [ ! -f "$CONFIG_STATE_FILE" ]; then
+        echo "{}" > "$CONFIG_STATE_FILE"
+    fi
+    
+    # 更新JSON文件
+    jq --arg key "$key" --arg value "$value" '.[$key] = $value' "$CONFIG_STATE_FILE" > "${CONFIG_STATE_FILE}.tmp" && mv "${CONFIG_STATE_FILE}.tmp" "$CONFIG_STATE_FILE"
 }
 
 # 主函数
