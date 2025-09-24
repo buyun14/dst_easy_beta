@@ -685,8 +685,29 @@ view_logs() {
 # 服务器状态
 server_status() {
     echo ""
-    echo "�� 服务器状态信息："
+    echo " 服务器状态信息："
     echo "================================"
+    
+    # 设置默认服务器路径
+    if [ -z "${SERVER_PATH:-}" ]; then
+        if [ -n "${DST_SERVER_PATH:-}" ]; then
+            SERVER_PATH="$DST_SERVER_PATH"
+        else
+            SERVER_PATH="$DEFAULT_DST_DIR"
+        fi
+    fi
+    
+    # 设置默认架构目录
+    if [ -z "${BIN_DIR:-}" ]; then
+        # 检查服务器路径中存在哪个架构目录
+        if [ -d "$SERVER_PATH/bin64" ]; then
+            BIN_DIR="bin64"
+        elif [ -d "$SERVER_PATH/bin" ]; then
+            BIN_DIR="bin"
+        else
+            BIN_DIR="bin64"  # 默认值
+        fi
+    fi
     
     if check_server_status; then
         echo -e "状态: ${GREEN}运行中${NC}"
