@@ -7,6 +7,8 @@ DEFAULT_DST_DIR="$SCRIPT_DIR/dst_server"
 STEAMCMD_DIR="$SCRIPT_DIR/steamcmd"
 STEAMCMD_BIN="$STEAMCMD_DIR/steamcmd.sh"
 DST_APP_ID="343050"
+# 设置默认的INSTALL_PATH为Steam文件夹
+INSTALL_PATH="$SCRIPT_DIR/Steam"
 
 check_system() {
     echo "检查系统环境..."
@@ -59,22 +61,26 @@ get_install_path() {
     echo ""
     echo "📁 请选择饥荒服务器安装路径："
     echo "1. 使用默认路径: $DEFAULT_DST_DIR"
-    echo "2. 自定义路径"
-    echo "3. 使用绝对路径"
+    echo "2. 使用Steam路径（推荐）: $INSTALL_PATH"
+    echo "3. 自定义路径"
+    echo "4. 使用绝对路径"
     echo ""
     
-    read -p "请选择 (1/2/3): " choice
+    read -p "请选择 (1/2/3/4): " choice
     
     case $choice in
         1)
             INSTALL_PATH="$DEFAULT_DST_DIR"
             ;;
         2)
+            # 保持默认的INSTALL_PATH值
+            ;;
+        3)
             read -p "请输入相对路径 (相对于脚本目录): " custom_path
             # 转换为绝对路径，相对于脚本目录
             INSTALL_PATH="$(realpath "$SCRIPT_DIR/$custom_path")"
             ;;
-        3)
+        4)
             read -p "请输入绝对路径: " abs_path
             INSTALL_PATH="$abs_path"
             ;;
@@ -108,12 +114,16 @@ install_dst_server() {
     # 创建安装目录
     mkdir -p "$INSTALL_PATH"
     
+    # 检查是否存在已安装的服务器文件
+    check_existing_installations
+    
     # 检查是否已安装
     if [ -d "$INSTALL_PATH/steamapps" ] && [ -d "$INSTALL_PATH/steamapps/common" ]; then
         echo "⚠️  检测到已存在的服务器文件。"
         read -p "是否重新安装？(y/N): " reinstall
         if [[ ! "$reinstall" =~ ^[Yy]$ ]]; then
             echo "跳过安装。"
+            copy_to_dst_server
             return 0
         fi
     fi
@@ -129,6 +139,10 @@ install_dst_server() {
         echo "   安装路径: $INSTALL_PATH"
         echo "   服务器文件: $INSTALL_PATH/steamapps/common/Don't Starve Together Dedicated Server"
         echo ""
+        
+        # 将文件复制到dst_server目录
+        copy_to_dst_server
+        
         echo "🎯 下一步操作："
         echo "   1. 配置服务器设置文件"
         echo "   2. 设置世界文件"
@@ -140,6 +154,44 @@ install_dst_server() {
         echo "   - Steam 服务器暂时不可用"
         echo "   - 磁盘空间不足"
         exit 1
+    fi
+}
+
+# 检查现有的安装位置
+check_existing_installations() {
+    # 检查/root/Steam路径
+    local root_steam_path="/root/Steam"
+    local root_dst_path="/root/Steam/steamapps/common/Don't Starve Together Dedicated Server"
+    
+    if [ -d "$root_steam_path" ] && [ -d "$root_dst_path" ] && [ -n "$(ls -A "$root_dst_path")" ]; then
+        echo "⚠️  检测到系统中存在已安装的饥荒服务器: $root_dst_path"
+        read -p "是否从该位置复制文件而不是重新下载？(y/N): " copy_from_root
+        if [[ "$copy_from_root" =~ ^[Yy]$ ]]; then
+            echo "正在从 $root_dst_path 复制文件..."
+            mkdir -p "$INSTALL_PATH/steamapps/common"
+            cp -rf "$root_dst_path" "$INSTALL_PATH/steamapps/common/"
+            echo "✅ 文件复制完成！"
+            copy_to_dst_server
+            exit 0
+        fi
+    fi
+}
+
+# 将安装的文件复制到dst_server目录
+copy_to_dst_server() {
+    # 确保目标目录存在
+    mkdir -p "$DEFAULT_DST_DIR"
+    
+    local dst_source_dir="$INSTALL_PATH/steamapps/common/Don't Starve Together Dedicated Server"
+    local dst_target_dir="$DEFAULT_DST_DIR"
+    
+    if [ -d "$dst_source_dir" ]; then
+        echo "正在将服务器文件复制到 $dst_target_dir..."
+        mkdir -p "$dst_target_dir"
+        cp -rf "$dst_source_dir"/* "$dst_target_dir"/
+        echo "✅ 文件复制完成！"
+    else
+        echo "⚠️  未找到服务器文件，跳过复制步骤。"
     fi
 }
 
